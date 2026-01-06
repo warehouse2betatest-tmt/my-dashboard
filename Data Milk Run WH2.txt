@@ -1,0 +1,444 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
+  AreaChart, Area, LabelList
+} from 'recharts';
+import { 
+  Filter, 
+  Truck, 
+  Weight as WeightIcon, 
+  CheckCircle, 
+  XCircle, 
+  Clock,
+  RefreshCw,
+  AlertTriangle,
+  TrendingUp,
+  Box,
+  CalendarDays,
+  Hash,
+  Eye,
+  Layers
+} from 'lucide-react';
+
+const App = () => {
+  const [rawData, setRawData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  
+  // Filter Order: Month -> Week -> Date
+  const [filters, setFilters] = useState({
+    month: 'All',
+    week: 'All',
+    date: 'All'
+  });
+
+  // Chart Display Mode: 'both', 'completed', 'cancel'
+  const [chartMode, setChartMode] = useState('both');
+
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const sheetId = '18p9cYR-pkpRDbmg3iItjWYvGkXgrGL2h1Gi1zJHuZyI';
+      const gid = '693258298';
+      const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+      
+      const response = await fetch(url);
+      const csvText = await response.text();
+      const rows = csvText.split('\n').map(row => row.split(',').map(cell => cell.trim().replace(/^"|"$/g, '')));
+      const dataRows = rows.slice(1).filter(row => row.length > 1 && row[0] !== '');
+
+      const formattedData = dataRows.map((row, index) => ({
+        id: index,
+        month: row[0],
+        date: row[1],
+        milkRunNo: row[2],
+        weight: parseFloat(row[3]) || 0,
+        doItem: parseInt(row[4]) || 0,
+        completed: row[5], 
+        cancel: row[6],    
+        timeCompleted: row[7],
+        timeCancel: row[8],
+        periodCompleted: row[9],
+        periodCancel: row[10],
+        week: row[11],
+      }));
+
+      setRawData(formattedData);
+      setLoading(false);
+    } catch (err) {
+      setError("ไม่สามารถดึงข้อมูลได้ โปรดตรวจสอบการเชื่อมต่อ");
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { fetchData(); }, []);
+
+  // Cascading Filter Logic
+  const filterOptions = useMemo(() => {
+    const months = [...new Set(rawData.map(item => item.month))].filter(Boolean).sort();
+    
+    let filteredForWeeks = rawData;
+    if (filters.month !== 'All') {
+      filteredForWeeks = filteredForWeeks.filter(i => i.month === filters.month);
+    }
+    const weeks = [...new Set(filteredForWeeks.map(item => item.week))].filter(Boolean).sort();
+
+    let filteredForDates = filteredForWeeks;
+    if (filters.week !== 'All') {
+      filteredForDates = filteredForDates.filter(i => i.week === filters.week);
+    }
+    const dates = [...new Set(filteredForDates.map(item => item.date))].filter(Boolean).sort();
+
+    return { months, weeks, dates };
+  }, [rawData, filters]);
+
+  const handleMonthChange = (val) => setFilters({ month: val, week: 'All', date: 'All' });
+  const handleWeekChange = (val) => setFilters(prev => ({ ...prev, week: val, date: 'All' }));
+  const handleDateChange = (val) => setFilters(prev => ({ ...prev, date: val }));
+
+  const filteredData = useMemo(() => {
+    return rawData.filter(item => {
+      return (filters.month === 'All' || item.month === filters.month) &&
+             (filters.week === 'All' || item.week === filters.week) &&
+             (filters.date === 'All' || item.date === filters.date);
+    });
+  }, [rawData, filters]);
+
+  const stats = useMemo(() => {
+    const totalMilkRuns = filteredData.length;
+    const completedCount = filteredData.filter(item => item.completed === '1').length;
+    const cancelCount = filteredData.filter(item => item.cancel === '1').length;
+    const dualStatusCount = filteredData.filter(item => item.completed === '1' && item.cancel === '1').length;
+    const totalWeight = filteredData.reduce((acc, curr) => acc + curr.weight, 0);
+
+    return { totalMilkRuns, totalWeight, completedCount, cancelCount, dualStatusCount };
+  }, [filteredData]);
+
+  const periodChartData = useMemo(() => {
+    const periodMap = {};
+    filteredData.forEach(item => {
+      const pComp = item.periodCompleted;
+      const pCanc = item.periodCancel;
+      
+      if (pComp && pComp !== '-' && item.completed === '1') {
+        if (!periodMap[pComp]) periodMap[pComp] = { name: pComp, Completed: 0, Cancel: 0 };
+        periodMap[pComp].Completed += 1;
+      }
+      if (pCanc && pCanc !== '-' && item.cancel === '1') {
+        if (!periodMap[pCanc]) periodMap[pCanc] = { name: pCanc, Completed: 0, Cancel: 0 };
+        periodMap[pCanc].Cancel += 1;
+      }
+    });
+    return Object.values(periodMap).sort((a, b) => a.name.localeCompare(b.name));
+  }, [filteredData]);
+
+  if (loading) return (
+    <div className="flex flex-col items-center justify-center h-screen bg-[#0f172a]">
+      <div className="relative">
+         <div className="w-20 h-20 border-4 border-slate-700 border-t-indigo-500 rounded-full animate-spin"></div>
+         <Box className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 text-indigo-400" />
+      </div>
+      <p className="mt-6 text-slate-400 font-bold tracking-[0.2em] animate-pulse uppercase">Initializing Warehouse 2</p>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#f1f5f9] p-4 lg:p-10 font-sans text-slate-900 selection:bg-indigo-100">
+      <div className="max-w-7xl mx-auto space-y-8">
+        
+        {/* Header Section */}
+        <div className="flex flex-col md:flex-row justify-between items-end gap-6">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+               <div className="bg-indigo-600 p-2.5 rounded-2xl shadow-xl shadow-indigo-200 ring-4 ring-indigo-50">
+                  <Truck className="w-6 h-6 text-white" />
+               </div>
+               <span className="text-indigo-600 font-black tracking-[0.25em] text-[10px] uppercase px-3 py-1 rounded-full border border-indigo-100 bg-white">Warehouse Systems</span>
+            </div>
+            <h1 className="text-5xl font-black text-slate-900 tracking-tight">Milk Run <span className="bg-gradient-to-r from-indigo-600 to-indigo-400 bg-clip-text text-transparent">Warehouse 2</span></h1>
+          </div>
+          
+          <button 
+            onClick={fetchData} 
+            className="flex items-center gap-2 px-6 py-3.5 bg-white border-2 border-slate-100 rounded-2xl hover:bg-slate-50 hover:border-indigo-200 transition-all shadow-md active:scale-95 font-black text-slate-600 text-xs uppercase tracking-widest"
+          >
+            <RefreshCw className="w-4 h-4 text-indigo-600" /> Refresh Data
+          </button>
+        </div>
+
+        {/* High-Contrast Cascading Filter Bar */}
+        <div className="bg-indigo-950 p-4 rounded-[40px] shadow-2xl shadow-indigo-900/20 border-4 border-white flex flex-wrap items-center gap-4">
+          <div className="px-4 py-2 flex items-center gap-2 text-indigo-300">
+            <Filter className="w-5 h-5" />
+            <span className="text-[11px] font-black uppercase tracking-[0.2em]">Priority Filters</span>
+          </div>
+          
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* 1. Month */}
+            <div className="relative group">
+              <div className="absolute left-4 top-1/2 -translate-y-1/2 text-indigo-400 z-10">
+                <CalendarDays className="w-4 h-4" />
+              </div>
+              <select 
+                className="w-full pl-12 pr-4 py-4 bg-indigo-900/50 border-2 border-indigo-800 rounded-3xl text-sm font-black text-white outline-none hover:bg-indigo-800/70 transition-all cursor-pointer focus:border-indigo-400 appearance-none relative shadow-inner"
+                value={filters.month}
+                onChange={(e) => handleMonthChange(e.target.value)}
+              >
+                <option value="All" className="bg-slate-900 text-white">เดือนทั้งหมด</option>
+                {filterOptions.months.map(m => <option key={m} value={m} className="bg-slate-900 text-white">{m}</option>)}
+              </select>
+            </div>
+
+            {/* 2. Week */}
+            <div className="relative group">
+              <div className="absolute left-4 top-1/2 -translate-y-1/2 text-indigo-400 z-10">
+                <Hash className="w-4 h-4" />
+              </div>
+              <select 
+                className="w-full pl-12 pr-4 py-4 bg-indigo-900/50 border-2 border-indigo-800 rounded-3xl text-sm font-black text-white outline-none hover:bg-indigo-800/70 transition-all cursor-pointer focus:border-indigo-400 appearance-none disabled:opacity-30 disabled:cursor-not-allowed shadow-inner"
+                value={filters.week}
+                onChange={(e) => handleWeekChange(e.target.value)}
+                disabled={filters.month === 'All' && filterOptions.weeks.length === 0}
+              >
+                <option value="All" className="bg-slate-900 text-white">สัปดาห์ทั้งหมด</option>
+                {filterOptions.weeks.map(w => <option key={w} value={w} className="bg-slate-900 text-white">{w}</option>)}
+              </select>
+            </div>
+
+            {/* 3. Date */}
+            <div className="relative group">
+              <div className="absolute left-4 top-1/2 -translate-y-1/2 text-indigo-400 z-10">
+                <Clock className="w-4 h-4" />
+              </div>
+              <select 
+                className="w-full pl-12 pr-4 py-4 bg-indigo-900/50 border-2 border-indigo-800 rounded-3xl text-sm font-black text-white outline-none hover:bg-indigo-800/70 transition-all cursor-pointer focus:border-indigo-400 appearance-none disabled:opacity-30 shadow-inner"
+                value={filters.date}
+                onChange={(e) => handleDateChange(e.target.value)}
+                disabled={filters.week === 'All' && filterOptions.dates.length === 0}
+              >
+                <option value="All" className="bg-slate-900 text-white">วันที่ทั้งหมด</option>
+                {filterOptions.dates.map(d => <option key={d} value={d} className="bg-slate-900 text-white">{d}</option>)}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Improved Color-Identified KPI Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+          {/* Total Card - Slate/Dark */}
+          <div className="bg-gradient-to-br from-slate-800 to-slate-950 p-7 rounded-[38px] shadow-2xl shadow-slate-200 hover:-translate-y-2 transition-all group relative overflow-hidden">
+             <p className="text-slate-400 text-[10px] font-black uppercase mb-4 tracking-widest">Total Milk Runs</p>
+             <div className="flex items-baseline gap-2">
+                <h3 className="text-4xl font-black text-white tracking-tighter">{stats.totalMilkRuns}</h3>
+                <span className="text-slate-400 font-bold text-sm uppercase">คัน</span>
+             </div>
+             <Truck className="absolute -right-4 -bottom-4 w-20 h-20 text-white/10 group-hover:scale-110 transition-transform duration-500" />
+          </div>
+
+          {/* Completed Card - Emerald */}
+          <div className="bg-gradient-to-br from-emerald-500 to-emerald-700 p-7 rounded-[38px] shadow-2xl shadow-emerald-200 hover:-translate-y-2 transition-all group relative overflow-hidden">
+             <p className="text-emerald-100 text-[10px] font-black uppercase mb-4 tracking-widest">Completed (1)</p>
+             <div className="flex items-baseline gap-2">
+                <h3 className="text-4xl font-black text-white tracking-tighter">{stats.completedCount}</h3>
+                <span className="text-emerald-100/60 font-bold text-sm uppercase">คัน</span>
+             </div>
+             <CheckCircle className="absolute -right-4 -bottom-4 w-20 h-20 text-white/20 group-hover:scale-110 transition-transform duration-500" />
+          </div>
+
+          {/* Cancelled Card - Rose */}
+          <div className="bg-gradient-to-br from-rose-500 to-rose-700 p-7 rounded-[38px] shadow-2xl shadow-rose-200 hover:-translate-y-2 transition-all group relative overflow-hidden">
+             <p className="text-rose-100 text-[10px] font-black uppercase mb-4 tracking-widest">Cancelled (1)</p>
+             <div className="flex items-baseline gap-2">
+                <h3 className="text-4xl font-black text-white tracking-tighter">{stats.cancelCount}</h3>
+                <span className="text-rose-100/60 font-bold text-sm uppercase">คัน</span>
+             </div>
+             <XCircle className="absolute -right-4 -bottom-4 w-20 h-20 text-white/20 group-hover:scale-110 transition-transform duration-500" />
+          </div>
+
+          {/* Weight Card - Indigo */}
+          <div className="bg-gradient-to-br from-indigo-500 to-indigo-700 p-7 rounded-[38px] shadow-2xl shadow-indigo-200 hover:-translate-y-2 transition-all group relative overflow-hidden">
+             <p className="text-indigo-100 text-[10px] font-black uppercase mb-4 tracking-widest">Total Weight</p>
+             <div className="flex items-baseline gap-2">
+                <h3 className="text-4xl font-black text-white tracking-tighter">{stats.totalWeight.toLocaleString()}</h3>
+                <span className="text-indigo-100/60 font-bold text-sm uppercase">KG</span>
+             </div>
+             <WeightIcon className="absolute -right-4 -bottom-4 w-20 h-20 text-white/10 group-hover:scale-110 transition-transform duration-500" />
+          </div>
+
+          {/* Dual Status Card - Amber */}
+          <div className={`p-7 rounded-[38px] shadow-2xl hover:-translate-y-2 transition-all group relative overflow-hidden ${stats.dualStatusCount > 0 ? 'bg-gradient-to-br from-amber-400 to-amber-600 shadow-amber-200' : 'bg-white border-2 border-slate-100 shadow-slate-100'}`}>
+             <div className="flex items-center justify-between mb-4">
+                <p className={`${stats.dualStatusCount > 0 ? 'text-amber-50' : 'text-slate-400'} text-[10px] font-black uppercase tracking-widest`}>Dual Status</p>
+                {stats.dualStatusCount > 0 && <AlertTriangle className="w-5 h-5 text-white animate-bounce" />}
+             </div>
+             <div className="flex items-baseline gap-2">
+                <h3 className={`text-4xl font-black tracking-tighter ${stats.dualStatusCount > 0 ? 'text-white' : 'text-slate-200'}`}>{stats.dualStatusCount}</h3>
+                <span className={`${stats.dualStatusCount > 0 ? 'text-amber-50/60' : 'text-slate-200'} font-bold text-sm uppercase`}>คัน</span>
+             </div>
+             <AlertTriangle className={`absolute -right-4 -bottom-4 w-20 h-20 group-hover:scale-110 transition-transform duration-500 ${stats.dualStatusCount > 0 ? 'text-white/20' : 'text-slate-50'}`} />
+          </div>
+        </div>
+
+        {/* Interactive Activity Trends Section */}
+        <div className="bg-white p-10 rounded-[56px] shadow-2xl shadow-indigo-100/30 border border-white relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50 rounded-full blur-[100px] -mr-32 -mt-32 opacity-60"></div>
+          
+          <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between mb-12 gap-8 relative z-10">
+            <div className="space-y-2">
+              <h3 className="text-3xl font-black text-slate-900 tracking-tight flex items-center gap-3">
+                <TrendingUp className="w-8 h-8 text-indigo-600" /> 
+                Activity Trends
+              </h3>
+              <p className="text-slate-400 font-bold text-sm ml-1 flex items-center gap-2">
+                <Layers className="w-4 h-4 text-indigo-400" /> สรุปข้อมูลการขนส่งสำเร็จและการยกเลิกแยกตามช่วงเวลา
+              </p>
+            </div>
+
+            {/* Chart Mode Toggle */}
+            <div className="bg-slate-100 p-1.5 rounded-[24px] flex items-center gap-1 border border-slate-200 shadow-inner w-full sm:w-auto">
+              {[
+                { id: 'both', label: 'ทั้งหมด', icon: Eye },
+                { id: 'completed', label: 'Completed', icon: CheckCircle },
+                { id: 'cancel', label: 'Cancelled', icon: XCircle }
+              ].map((mode) => (
+                <button
+                  key={mode.id}
+                  onClick={() => setChartMode(mode.id)}
+                  className={`flex items-center justify-center gap-2 px-6 py-3 rounded-[20px] text-xs font-black uppercase tracking-widest transition-all ${
+                    chartMode === mode.id 
+                    ? 'bg-white text-indigo-600 shadow-md ring-1 ring-black/5' 
+                    : 'text-slate-500 hover:text-slate-700 hover:bg-white/50'
+                  }`}
+                >
+                  <mode.icon className="w-4 h-4" />
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          
+          <div className="h-[550px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={periodChartData} margin={{ top: 30, right: 30, left: 10, bottom: 40 }}>
+                <defs>
+                  <linearGradient id="colorComp" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
+                    <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
+                  </linearGradient>
+                  <linearGradient id="colorCanc" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.4}/>
+                    <stop offset="95%" stopColor="#f43f5e" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                
+                <CartesianGrid 
+                  strokeDasharray="4 4" 
+                  vertical={true} 
+                  horizontal={true} 
+                  stroke="#e2e8f0" 
+                  strokeOpacity={0.8}
+                />
+                <XAxis 
+                  dataKey="name" 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{fill: '#475569', fontSize: 13, fontWeight: 900}} 
+                  dy={25}
+                  interval={0}
+                />
+                <YAxis 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{fill: '#94a3b8', fontSize: 12, fontWeight: 800}} 
+                />
+                <Tooltip 
+                  cursor={{stroke: '#6366f1', strokeWidth: 2, strokeDasharray: '5 5'}}
+                  contentStyle={{
+                    borderRadius: '28px', 
+                    border: 'none', 
+                    boxShadow: '0 30px 60px -12px rgb(0 0 0 / 0.25)',
+                    padding: '24px',
+                    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+                  }} 
+                />
+                
+                {(chartMode === 'both' || chartMode === 'completed') && (
+                  <Area 
+                    type="monotone" 
+                    dataKey="Completed" 
+                    stroke="#10b981" 
+                    strokeWidth={6} 
+                    fillOpacity={1} 
+                    fill="url(#colorComp)" 
+                    animationDuration={1500}
+                  >
+                    <LabelList 
+                        dataKey="Completed" 
+                        position="top" 
+                        offset={15} 
+                        fill="#059669" 
+                        fontSize={16} 
+                        fontWeight={900}
+                        formatter={(value) => value > 0 ? value : ''}
+                    />
+                  </Area>
+                )}
+                
+                {(chartMode === 'both' || chartMode === 'cancel') && (
+                  <Area 
+                    type="monotone" 
+                    dataKey="Cancel" 
+                    stroke="#f43f5e" 
+                    strokeWidth={6} 
+                    strokeDasharray="12 8"
+                    fillOpacity={1} 
+                    fill="url(#colorCanc)" 
+                    animationDuration={1500}
+                  >
+                    <LabelList 
+                        dataKey="Cancel" 
+                        position="top" 
+                        offset={15} 
+                        fill="#e11d48" 
+                        fontSize={16} 
+                        fontWeight={900}
+                        formatter={(value) => value > 0 ? value : ''}
+                    />
+                  </Area>
+                )}
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          
+          <div className="mt-8 pt-8 border-t border-slate-50 flex flex-wrap items-center justify-center gap-x-12 gap-y-4 text-[11px] font-black text-slate-400 tracking-[0.2em] uppercase">
+            <div className="flex items-center gap-2 bg-emerald-50 px-4 py-2 rounded-full text-emerald-600 border border-emerald-100">
+               <div className="w-3 h-3 rounded-full bg-emerald-500 shadow-sm shadow-emerald-200"></div>
+               Completed Success
+            </div>
+            <div className="flex items-center gap-2 bg-rose-50 px-4 py-2 rounded-full text-rose-600 border border-rose-100">
+               <div className="w-3 h-3 rounded-full bg-rose-500 shadow-sm shadow-rose-200"></div>
+               Cancelled Point
+            </div>
+            <div className="flex items-center gap-2 text-indigo-400">
+               <Clock className="w-4 h-4" />
+               Time Analysis Active
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-col md:flex-row justify-between items-center gap-6 py-10 border-t border-slate-200 text-[10px] text-slate-400 font-black uppercase tracking-[0.4em] px-4">
+          <div className="flex items-center gap-3">
+             <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-lg shadow-emerald-200 animate-pulse"></div>
+             Live Connection Ready: Warehouse 2.0
+          </div>
+          <div className="flex gap-8">
+             <span className="text-indigo-600">Success Rate: {((stats.completedCount / (stats.totalMilkRuns || 1)) * 100).toFixed(1)}%</span>
+             <span>Milk Run Monitoring Portal</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+};
